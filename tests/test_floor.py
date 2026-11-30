@@ -1,4 +1,7 @@
-"""CPU tests for the hesitation-floor target (research/floor.py) and its chunked-loss hook."""
+"""CPU tests for the hesitation-floor target (research/floor.py) and its chunked-loss hook.
+
+The formula tests need only torch; the chunked-loss and config tests need trl/transformers/datasets
+and are skipped in the torch-only CI."""
 import importlib.util
 import pathlib
 import unittest
@@ -6,10 +9,11 @@ import unittest
 import torch
 from torch.nn.functional import log_softmax
 
-from opsd.chunked_loss import chunked_jsd
 from research.floor import entropy, floor_target, mix_floor, protect_mass, temp_floor
 
 HAS_STACK = all(importlib.util.find_spec(m) for m in ("trl", "transformers", "datasets"))
+if HAS_STACK:  # opsd/__init__ imports the trainer stack
+    from opsd.chunked_loss import chunked_jsd
 PRECHECK = pathlib.Path(__file__).resolve().parents[2] / "experiments" / "precheck_vp" / "metrics.py"
 
 
@@ -65,6 +69,7 @@ class FloorFormula(unittest.TestCase):
                                        m.mix_floor(m.protect(t, s, V), s, kappa=1.0)[0], atol=1e-5))
 
 
+@unittest.skipUnless(HAS_STACK, "needs trl/transformers/datasets")
 class ChunkedHook(unittest.TestCase):
     def setUp(self):
         g = torch.Generator().manual_seed(9)

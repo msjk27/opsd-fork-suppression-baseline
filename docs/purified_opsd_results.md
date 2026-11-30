@@ -43,7 +43,10 @@ All new options default to the original behaviour; vanilla runs are unchanged (C
 
 Commits: `fc2b2a1` is the exact tree that trained PMI8 and C1 (tag `purified-opsd-train-code`; the training manifests
 record it as lab commit `c4b26a2`). `64ea06b` adds the floor target and 4-GPU configs. The merge commit brings in
-`mssuk/fork-suppression`; CPU tests pass on the merge (71 passed, 2 skipped for data not in the repo).
+`mssuk/fork-suppression`; CPU tests pass on the merge in the training env (71 passed, 2 skipped for data not
+in the repo). The GitHub CI job installs only torch before `unittest`, so six team tests in `test_e1e4` and
+`test_e5e6` fail there (numpy/datasets missing), as on `mssuk/fork-suppression` since `6ea7eb6`; this branch adds
+no CI failures (the new tests skip what needs the trainer stack).
 
 > **GPU status:** only `fc2b2a1` has run on GPUs. `64ea06b`, the merge and later commits are tested on CPU only;
 > no GPU run, not even a smoke run, has used them yet. To reproduce the released models, check out
