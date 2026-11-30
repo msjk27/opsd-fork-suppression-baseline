@@ -45,3 +45,8 @@ data/
 *.pem
 *.key
 credentials*.json
+
+# lab layout (purified-opsd): these are symlinks to ~/lab/data and ~/lab/ckpt, never committed
+/data
+/runs
+/models

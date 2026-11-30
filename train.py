@@ -38,6 +38,7 @@ import logging
 import torch
 import torch.distributed as dist
 from string import Template
+from typing import Optional
 from transformers import AutoModelForCausalLM, AutoTokenizer
 from datasets import Dataset, load_dataset, load_from_disk
 
@@ -68,6 +69,16 @@ def parse_args():
     parser.add_argument("--chunked_loss", type=parse_bool, default=False,
                         help="Compute the JSD loss in completion chunks (same math, bounded memory)")
     parser.add_argument("--chunked_loss_size", type=int, default=512)
+    parser.add_argument("--research_target", choices=["vanilla", "pmi", "interp"], default="vanilla",
+                        help="pmi: Purified OPSD PMI target (research/pmi.py) instead of the privileged teacher; "
+                             "interp: base-teacher geometric interpolation, the PMI size control (research/interp.py)")
+    parser.add_argument("--pmi_beta", type=float, default=1.0)
+    parser.add_argument("--pmi_clip", type=float, default=10.0)
+    parser.add_argument("--pmi_center", type=parse_bool, default=True)
+    parser.add_argument("--interp_lambda", type=float, default=1.0,
+                        help="interp target: log P = log_softmax(log pi_0 + lambda * (log pi_T - log pi_0))")
+    parser.add_argument("--ref_prompt_template", type=str, default=None,
+                        help="PMI reference probe template (default: teacher template minus its leading '{prompt}\\n\\n')")
 
     # Model arguments
     parser.add_argument("--model_name", type=str, default="Qwen/Qwen2.5-7B-Instruct", help="Model name or path")
@@ -185,6 +196,7 @@ def prepare_distil_dataset(
     gold_answer_key: str,
     teacher_prompt_template: str,
     seed: int = 42,
+    ref_prompt_template: Optional[str] = None,
 ) -> Dataset:
     """
     Prepare dataset for self-distillation training.
@@ -195,6 +207,12 @@ def prepare_distil_dataset(
     # strings pass literal backslash-n, not real newlines).
     teacher_prompt_template = teacher_prompt_template.replace("\\n", "\n")
     template = Template(teacher_prompt_template.replace("{prompt}", "$prompt").replace("{gold_answer}", "$gold_answer"))
+    ref_template = None
+    if ref_prompt_template is not None:  # PMI reference probe: same template without the problem
+        ref_prompt_template = ref_prompt_template.replace("\\n", "\n")
+        if "{prompt}" in ref_prompt_template:
+            raise ValueError("ref_prompt_template must not contain {prompt}")
+        ref_template = Template(ref_prompt_template.replace("{gold_answer}", "$gold_answer"))
     
     def format_example(example):
         prompt = example.get(prompt_key, "")
@@ -206,15 +224,28 @@ def prepare_distil_dataset(
         
         teacher_prompt_content = template.substitute(prompt=prompt, gold_answer=gold_answer)
         
-        return {
+        row = {
             "prompt": [{"role": "user", "content": prompt}],
             "teacher_prompt": [{"role": "user", "content": teacher_prompt_content}],
             "gold_answer": gold_answer,
         }
+        if ref_template is not None:
+            row["ref_prompt"] = [{"role": "user", "content": ref_template.substitute(gold_answer=gold_answer)}]
+        return row
     
     dataset = dataset.map(format_example, remove_columns=dataset.column_names)
     dataset = dataset.shuffle(seed=seed)
     return dataset
+
+
+def resolve_ref_prompt_template(args):
+    """PMI reference probe template, or None when the PMI target is off."""
+    if args.research_target != "pmi":
+        return None
+    if args.ref_prompt_template is not None:
+        return args.ref_prompt_template
+    from research.pmi import default_ref_template
+    return default_ref_template(args.teacher_prompt_template.replace("\\n", "\n"))
 
 
 def load_training_dataset(args):
@@ -289,6 +320,7 @@ if __name__ == "__main__":
         gold_answer_key=args.gold_answer_key,
         teacher_prompt_template=args.teacher_prompt_template,
         seed=args.seed,
+        ref_prompt_template=resolve_ref_prompt_template(args),
     )
     
     logging.info(f"Dataset prepared with {len(train_dataset)} examples")
@@ -296,6 +328,8 @@ if __name__ == "__main__":
         sample = train_dataset[0]
         logging.info(f"Sample student prompt: {str(sample['prompt'])[:200]}...")
         logging.info(f"Sample teacher prompt: {str(sample['teacher_prompt'])[:200]}...")
+        if "ref_prompt" in sample:
+            logging.info(f"Sample PMI reference probe: {str(sample['ref_prompt'])[:200]}...")
     
     # Build DistilConfig
     config_kwargs = {
@@ -304,6 +338,11 @@ if __name__ == "__main__":
         "research_log_every": args.research_log_every,
         "chunked_loss": args.chunked_loss,
         "chunked_loss_size": args.chunked_loss_size,
+        "research_target": args.research_target,
+        "pmi_beta": args.pmi_beta,
+        "pmi_clip": args.pmi_clip,
+        "pmi_center": args.pmi_center,
+        "interp_lambda": args.interp_lambda,
         "seed": args.seed,
         "output_dir": args.output_dir,
         "run_name": args.run_name,

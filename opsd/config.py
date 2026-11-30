@@ -942,9 +942,39 @@ class DistilConfig(TrainingArguments):
                 raise ValueError(
                     "splice_generation is incompatible with use_onpolicy_demos."
                 )
+
+        if self.research_target not in ("vanilla", "pmi", "interp"):
+            raise ValueError(f"research_target must be 'vanilla', 'pmi' or 'interp', got {self.research_target!r}")
+        if self.research_target in ("pmi", "interp"):
+            # The PMI/interp targets are only wired into the chunked dense-teacher path; reject anything that would bypass it.
+            bad = [name for name, on in [
+                ("chunked_loss=False", not self.chunked_loss),
+                ("research_mask!=vanilla", self.research_mask != "vanilla"),
+                ("research_diagnostics", self.research_diagnostics),
+                ("beta!=0", self.beta != 0.0),
+                ("generate_from_teacher", self.generate_from_teacher),
+                ("speculative_generation", self.speculative_generation),
+                ("splice_generation", self.splice_generation),
+                ("use_onpolicy_demos", self.use_onpolicy_demos),
+                ("use_critique", self.use_critique),
+                ("sync_ref_model", self.sync_ref_model),
+            ] if on]
+            if bad:
+                raise ValueError(f"research_target={self.research_target} is incompatible with: {', '.join(bad)}")
+            if self.pmi_beta <= 0:
+                raise ValueError("pmi_beta must be > 0")
+            if self.research_target == "interp" and self.interp_lambda <= 0:
+                raise ValueError("interp_lambda must be > 0")
     # Opt-in team research extensions; defaults preserve upstream behavior.
     research_mask: str = field(default="vanilla")
     research_diagnostics: bool = field(default=False)
     research_log_every: int = field(default=10)
     chunked_loss: bool = field(default=False)
     chunked_loss_size: int = field(default=512)
+    # Purified OPSD (research/pmi.py): train toward the PMI target instead of the privileged teacher.
+    research_target: str = field(default="vanilla")
+    pmi_beta: float = field(default=1.0)
+    pmi_clip: float = field(default=10.0)
+    pmi_center: bool = field(default=True)
+    # PMI size control (research/interp.py): log P = log_softmax(log pi_0 + lambda * (log pi_T - log pi_0)).
+    interp_lambda: float = field(default=1.0)

@@ -572,7 +572,7 @@ class DistilTrainer(BaseTrainer):
         # In DistilTrainer, we preprocess data, so using the model's signature columns doesn't work.
         # Instead, we set them to the columns expected by the `training_step` method, hence the override.
         if self._signature_columns is None:
-            self._signature_columns = ["prompt", "teacher_prompt", "image", "images"]
+            self._signature_columns = ["prompt", "teacher_prompt", "ref_prompt", "image", "images"]
 
     # This method overrides `Trainer.get_train_dataloader` to support our custom batching strategy.
     # Instead of returning a standard per-step batch (i.e., `per_device_batch_size), our dataloader loads an
@@ -1887,6 +1887,25 @@ class DistilTrainer(BaseTrainer):
 
         return critiques
 
+    def _tokenize_ref_prompts(self, ref_prompts, chat_template_kwargs):
+        """PMI reference probe ids, tokenized like the teacher prompts (chat template, thinking prefix, truncation)."""
+        texts = [
+            maybe_apply_chat_template({"prompt": prompt, "chat_template_kwargs": chat_template_kwargs}, self.processing_class)["prompt"] for prompt in ref_prompts
+        ]
+        if self.args.force_thinking_prefix:
+            texts = [t + self.args.force_thinking_prefix for t in texts]
+        old_side = self.processing_class.truncation_side
+        if self.use_vllm:
+            self.processing_class.truncation_side = "left"  # same as the teacher prompts on the vLLM path
+        try:
+            enc = self.processing_class(
+                text=texts, return_tensors="pt", padding=True, padding_side="left",
+                max_length=self.max_prompt_length, truncation=True, add_special_tokens=False,
+            )
+        finally:
+            self.processing_class.truncation_side = old_side
+        return [p[m.bool()].tolist() for p, m in zip(enc["input_ids"], enc["attention_mask"])]
+
     def _generate_and_score_completions(
         self, inputs: list[dict[str, Union[torch.Tensor, Any]]]
     ) -> dict[str, Union[torch.Tensor, Any]]:
@@ -1958,6 +1977,11 @@ class DistilTrainer(BaseTrainer):
                 self.processing_class.truncation_side = "right"
             teacher_prompt_ids, teacher_prompt_mask = teacher_inputs["input_ids"], teacher_inputs["attention_mask"]
             teacher_prompt_ids_list = [p[m].tolist() for p, m in zip(teacher_prompt_ids, teacher_prompt_mask.bool())]
+
+        # Purified OPSD: reference-only probe prompts (config forbids the on-policy/critique/splice paths with PMI).
+        ref_prompt_ids_list = None
+        if getattr(self.args, "research_target", "vanilla") == "pmi":
+            ref_prompt_ids_list = self._tokenize_ref_prompts([x["ref_prompt"] for x in inputs], chat_template_kwargs)
 
         if self.speculative_generation:
             # Speculative KD: student proposes blocks, teacher verifies via top-K acceptance
@@ -2209,6 +2233,11 @@ class DistilTrainer(BaseTrainer):
         teacher_prompt_mask = [torch.ones_like(ids, dtype=torch.long) for ids in teacher_prompt_ids]
         teacher_prompt_ids = pad(teacher_prompt_ids, padding_value=self.pad_token_id, padding_side="left")
         teacher_prompt_mask = pad(teacher_prompt_mask, padding_value=0, padding_side="left")
+        if ref_prompt_ids_list is not None:
+            ref_prompt_ids = pad([torch.tensor(ids, device=device) for ids in ref_prompt_ids_list],
+                                 padding_value=self.pad_token_id, padding_side="left")
+            ref_prompt_mask = pad([torch.ones(len(ids), dtype=torch.long, device=device) for ids in ref_prompt_ids_list],
+                                  padding_value=0, padding_side="left")
         completion_ids = [torch.tensor(ids, device=device) for ids in completion_ids_list]
         completion_mask = [torch.ones_like(ids, dtype=torch.long) for ids in completion_ids]
         completion_ids = pad(completion_ids, padding_value=self.pad_token_id, padding_side="right")
@@ -2381,6 +2410,9 @@ class DistilTrainer(BaseTrainer):
         }
         if old_per_token_logps is not None:
             output["old_per_token_logps"] = old_per_token_logps
+        if ref_prompt_ids_list is not None:
+            output["ref_prompt_ids"] = ref_prompt_ids
+            output["ref_prompt_mask"] = ref_prompt_mask
         if importance_sampling_ratio is not None:
             output["importance_sampling_ratio"] = importance_sampling_ratio
         if ref_per_token_logps is not None:
@@ -2414,6 +2446,54 @@ class DistilTrainer(BaseTrainer):
         logits = model(**model_inputs).logits[:, :-1, :]
         return logits[:, -logits_to_keep:, :]
 
+    @torch.no_grad()
+    def _pmi_target_logits(self, inputs, loss_completion_mask, logits_to_keep, temperature):
+        """log P_target [B, C, V] (bf16) from three frozen-model forwards on the same completion (research/pmi.py)."""
+        from research.pmi import pmi_target_inplace
+
+        completion_ids, completion_mask = inputs["completion_ids"], inputs["completion_mask"]
+
+        def frozen(prompt_ids, prompt_mask):
+            return self._completion_logits(
+                self.ref_model, torch.cat([prompt_ids, completion_ids], 1),
+                torch.cat([prompt_mask, completion_mask], 1), logits_to_keep)
+
+        teacher_logits = frozen(inputs["teacher_prompt_ids"], inputs["teacher_prompt_mask"])  # pi_T(. | q, r)
+        ref_logits = frozen(inputs["ref_prompt_ids"], inputs["ref_prompt_mask"])  # pi_ref(. | r)
+        base_logits = frozen(inputs["prompt_ids"], inputs["prompt_mask"])  # pi_0(. | q)
+        target, stats = pmi_target_inplace(
+            teacher_logits, ref_logits, base_logits, loss_completion_mask.bool(), temperature=temperature,
+            beta=self.args.pmi_beta, clip=self.args.pmi_clip or None, center=self.args.pmi_center,
+            chunk=getattr(self.args, "chunked_loss_size", 512))
+        del ref_logits, base_logits
+        mode = "train" if self.model.training else "eval"
+        for k, v in stats.items():
+            self._metrics[mode][f"pmi/{k}"].append(self.accelerator.gather(v).nanmean().item())
+        return target
+
+    @torch.no_grad()
+    def _interp_target_logits(self, inputs, loss_completion_mask, logits_to_keep, temperature):
+        """log P_target [B, C, V] (bf16) from two frozen-model forwards on the same completion (research/interp.py)."""
+        from research.interp import interp_target_inplace
+
+        completion_ids, completion_mask = inputs["completion_ids"], inputs["completion_mask"]
+
+        def frozen(prompt_ids, prompt_mask):
+            return self._completion_logits(
+                self.ref_model, torch.cat([prompt_ids, completion_ids], 1),
+                torch.cat([prompt_mask, completion_mask], 1), logits_to_keep)
+
+        teacher_logits = frozen(inputs["teacher_prompt_ids"], inputs["teacher_prompt_mask"])  # pi_T(. | q, r)
+        base_logits = frozen(inputs["prompt_ids"], inputs["prompt_mask"])  # pi_0(. | q)
+        target, stats = interp_target_inplace(
+            teacher_logits, base_logits, loss_completion_mask.bool(), temperature=temperature,
+            lam=self.args.interp_lambda, chunk=getattr(self.args, "chunked_loss_size", 512))
+        del base_logits
+        mode = "train" if self.model.training else "eval"
+        for k, v in stats.items():
+            self._metrics[mode][f"interp/{k}"].append(self.accelerator.gather(v).nanmean().item())
+        return target
+
     def _compute_loss_chunked(self, model, inputs):
         """Vanilla OPSD loss with bounded memory; numerically equivalent to the unchunked path."""
         from .chunked_loss import chunked_jsd
@@ -2443,14 +2523,24 @@ class DistilTrainer(BaseTrainer):
             loss_completion_mask = completion_mask * (token_positions >= self.num_loss_tokens_to_skip).int()
 
         logits_to_keep = completion_ids.size(1)
-        student_logits = self._completion_logits(
-            model, torch.cat([prompt_ids, completion_ids], 1), torch.cat([prompt_mask, completion_mask], 1),
-            logits_to_keep)
-        with torch.no_grad():
-            teacher_logits = self._completion_logits(
-                self.ref_model, torch.cat([teacher_prompt_ids, completion_ids], 1),
-                torch.cat([teacher_prompt_mask, completion_mask], 1), logits_to_keep)
         teacher_temperature = self.teacher_temperature if self.teacher_temperature is not None else self.temperature
+        target_kind = getattr(self.args, "research_target", "vanilla")
+        if target_kind in ("pmi", "interp"):
+            # Frozen forwards first: only the bf16 P_target stays alive through the student forward/backward.
+            make_target = self._pmi_target_logits if target_kind == "pmi" else self._interp_target_logits
+            teacher_logits = make_target(inputs, loss_completion_mask, logits_to_keep, teacher_temperature)
+            teacher_temperature = 1.0  # teacher_logits now hold log P_target; log_softmax(. / 1) leaves them as is
+            student_logits = self._completion_logits(
+                model, torch.cat([prompt_ids, completion_ids], 1), torch.cat([prompt_mask, completion_mask], 1),
+                logits_to_keep)
+        else:
+            student_logits = self._completion_logits(
+                model, torch.cat([prompt_ids, completion_ids], 1), torch.cat([prompt_mask, completion_mask], 1),
+                logits_to_keep)
+            with torch.no_grad():
+                teacher_logits = self._completion_logits(
+                    self.ref_model, torch.cat([teacher_prompt_ids, completion_ids], 1),
+                    torch.cat([teacher_prompt_mask, completion_mask], 1), logits_to_keep)
         per_token_loss, per_token_logps, teacher_per_token_logps, entropies = chunked_jsd(
             student_logits, teacher_logits, completion_ids, self.alpha, self.temperature, teacher_temperature,
             chunk=getattr(self.args, "chunked_loss_size", 512))
@@ -2476,6 +2566,8 @@ class DistilTrainer(BaseTrainer):
     def _compute_loss(self, model, inputs):
         if getattr(self.args, "chunked_loss", False):
             return self._compute_loss_chunked(model, inputs)
+        if getattr(self.args, "research_target", "vanilla") != "vanilla":
+            raise ValueError("research_target=pmi/interp requires chunked_loss=True")
         # Compute the per-token log probabilities for the model
         prompt_ids, prompt_mask = inputs["prompt_ids"], inputs["prompt_mask"]
         completion_ids, completion_mask = inputs["completion_ids"], inputs["completion_mask"]
