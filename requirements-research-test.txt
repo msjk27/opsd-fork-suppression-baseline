@@ -1,3 +1,11 @@
-# CPU-only test environment; training uses the original envs/train/uv.lock.
-# Install with: pip install -r requirements-research-test.txt --index-url https://download.pytorch.org/whl/cpu
+# CPU-only test environment; training uses the original envs/train/uv.lock (versions below are pinned to it).
+# Install torch from the CPU index first, then the rest from PyPI:
+#   pip install torch==2.9.0 --index-url https://download.pytorch.org/whl/cpu
+#   pip install -r requirements-research-test.txt
+# The E1-E6 tests and the chunked-loss tests of the PMI/interp/floor targets import the trainer stack.
 torch==2.9.0
+numpy==2.2.6
+transformers==4.57.1
+datasets==4.3.0
+trl==0.24.0
+accelerate==1.11.0

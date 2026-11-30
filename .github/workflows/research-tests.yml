@@ -11,7 +11,9 @@ jobs:
         with:
           python-version: '3.10'
       - run: pip install torch==2.9.0 --index-url https://download.pytorch.org/whl/cpu
+      # numpy and the trainer stack (pinned to envs/train/uv.lock) before the tests: the E1-E6 tests and the
+      # chunked-loss tests import them, and without them those tests error or skip.
+      - run: pip install -r requirements-research-test.txt
       - run: python -m unittest discover -s tests -v
       - run: python -m research.run --config configs/research/vanilla_4096.json --run-id ci --dry-run
-      - run: pip install transformers==4.57.1 datasets==4.3.0
       - run: python -m tests.smoke_probe
