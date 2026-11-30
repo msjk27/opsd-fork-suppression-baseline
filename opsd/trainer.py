@@ -2541,10 +2541,31 @@ class DistilTrainer(BaseTrainer):
                 teacher_logits = self._completion_logits(
                     self.ref_model, torch.cat([teacher_prompt_ids, completion_ids], 1),
                     torch.cat([teacher_prompt_mask, completion_mask], 1), logits_to_keep)
+        target_fn, floor_stats = None, None
+        if getattr(self.args, "research_target", "vanilla") == "floor":
+            from functools import partial
+            from research.floor import floor_target, verify_token_ids
+            V = None
+            if self.args.floor_protect_verify:
+                if getattr(self, "_floor_verify_ids", None) is None:
+                    self._floor_verify_ids = torch.tensor(verify_token_ids(self.processing_class),
+                                                          device=completion_ids.device)
+                V = self._floor_verify_ids
+            floor_stats = {}
+            target_fn = partial(floor_target, mode=self.args.floor_mode, kappa=self.args.floor_kappa,
+                                verify_ids=V, sub=self.args.floor_chunk, stats=floor_stats)
         per_token_loss, per_token_logps, teacher_per_token_logps, entropies = chunked_jsd(
             student_logits, teacher_logits, completion_ids, self.alpha, self.temperature, teacher_temperature,
-            chunk=getattr(self.args, "chunked_loss_size", 512))
+            chunk=getattr(self.args, "chunked_loss_size", 512), target_fn=target_fn)
         del teacher_logits
+        if floor_stats:  # includes padded positions; the fraction is a rough guide only
+            mode_ = "train" if self.model.training else "eval"
+            n = max(floor_stats["n"], 1)
+            self._metrics[mode_]["floor/frac_floored"].append(
+                self.accelerator.gather(torch.tensor(floor_stats["floored"] / n, device=completion_ids.device)).mean().item())
+            self._metrics[mode_]["floor/mean_strength"].append(
+                self.accelerator.gather(torch.tensor(floor_stats["strength"] / max(floor_stats["floored"], 1),
+                                                     device=completion_ids.device)).mean().item())
 
         if self.use_vllm and self.vllm_importance_sampling_correction and not self.generate_from_teacher:
             ratio = inputs["importance_sampling_ratio"]
@@ -2567,7 +2588,7 @@ class DistilTrainer(BaseTrainer):
         if getattr(self.args, "chunked_loss", False):
             return self._compute_loss_chunked(model, inputs)
         if getattr(self.args, "research_target", "vanilla") != "vanilla":
-            raise ValueError("research_target=pmi/interp requires chunked_loss=True")
+            raise ValueError(f"research_target={self.args.research_target} requires chunked_loss=True")
         # Compute the per-token log probabilities for the model
         prompt_ids, prompt_mask = inputs["prompt_ids"], inputs["prompt_mask"]
         completion_ids, completion_mask = inputs["completion_ids"], inputs["completion_mask"]

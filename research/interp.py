@@ -1,4 +1,4 @@
-"""Size control for the PMI target (purified-opsd/SPEC_fork.md §7 and §12, arm C1), opt-in via ``research_target=interp``.
+"""Size control for the PMI target (purified-opsd/README.md B7 and B12, arm C1), opt-in via ``research_target=interp``.
 
 Geometric interpolation between the frozen base and the privileged teacher, both from the frozen initial model
 (the trainer's ``ref_model``) on the same student completion:

@@ -35,7 +35,7 @@ def load_config(path):
         raise ValueError(f'Unknown train.py flags: {unknown}')
     if args.get('research_mask', 'vanilla') not in ('vanilla', 'fork', 'random'):
         raise ValueError('Invalid masking method')
-    if args.get('research_target', 'vanilla') not in ('vanilla', 'pmi', 'interp'):
+    if args.get('research_target', 'vanilla') not in ('vanilla', 'pmi', 'interp', 'floor'):
         raise ValueError('Invalid research_target')
     if args['enable_thinking'] != 'true' or args['sync_ref_model'] is not False:
         raise ValueError('Team baseline requires ON/ON and frozen teacher')

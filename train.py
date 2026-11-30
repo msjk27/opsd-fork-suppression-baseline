@@ -69,9 +69,14 @@ def parse_args():
     parser.add_argument("--chunked_loss", type=parse_bool, default=False,
                         help="Compute the JSD loss in completion chunks (same math, bounded memory)")
     parser.add_argument("--chunked_loss_size", type=int, default=512)
-    parser.add_argument("--research_target", choices=["vanilla", "pmi", "interp"], default="vanilla",
+    parser.add_argument("--research_target", choices=["vanilla", "pmi", "interp", "floor"], default="vanilla",
                         help="pmi: Purified OPSD PMI target (research/pmi.py) instead of the privileged teacher; "
-                             "interp: base-teacher geometric interpolation, the PMI size control (research/interp.py)")
+                             "interp: base-teacher geometric interpolation, the PMI size control (research/interp.py); "
+                             "floor: hesitation floor (research/floor.py)")
+    parser.add_argument("--floor_mode", choices=["mix", "temp"], default="mix")
+    parser.add_argument("--floor_kappa", type=float, default=1.0)
+    parser.add_argument("--floor_protect_verify", type=parse_bool, default=False)
+    parser.add_argument("--floor_chunk", type=int, default=128)
     parser.add_argument("--pmi_beta", type=float, default=1.0)
     parser.add_argument("--pmi_clip", type=float, default=10.0)
     parser.add_argument("--pmi_center", type=parse_bool, default=True)
@@ -343,6 +348,10 @@ if __name__ == "__main__":
         "pmi_clip": args.pmi_clip,
         "pmi_center": args.pmi_center,
         "interp_lambda": args.interp_lambda,
+        "floor_mode": args.floor_mode,
+        "floor_kappa": args.floor_kappa,
+        "floor_protect_verify": args.floor_protect_verify,
+        "floor_chunk": args.floor_chunk,
         "seed": args.seed,
         "output_dir": args.output_dir,
         "run_name": args.run_name,

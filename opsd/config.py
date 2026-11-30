@@ -943,10 +943,15 @@ class DistilConfig(TrainingArguments):
                     "splice_generation is incompatible with use_onpolicy_demos."
                 )
 
-        if self.research_target not in ("vanilla", "pmi", "interp"):
-            raise ValueError(f"research_target must be 'vanilla', 'pmi' or 'interp', got {self.research_target!r}")
-        if self.research_target in ("pmi", "interp"):
-            # The PMI/interp targets are only wired into the chunked dense-teacher path; reject anything that would bypass it.
+        if self.research_target not in ("vanilla", "pmi", "interp", "floor"):
+            raise ValueError(f"research_target must be 'vanilla', 'pmi', 'interp' or 'floor', got {self.research_target!r}")
+        if self.research_target == "floor":
+            if self.floor_mode not in ("mix", "temp"):
+                raise ValueError(f"floor_mode must be 'mix' or 'temp', got {self.floor_mode!r}")
+            if not 0 < self.floor_kappa <= 1:
+                raise ValueError("floor_kappa must be in (0, 1]")
+        if self.research_target in ("pmi", "interp", "floor"):
+            # The PMI/interp/floor targets are only wired into the chunked dense-teacher path; reject anything that would bypass it.
             bad = [name for name, on in [
                 ("chunked_loss=False", not self.chunked_loss),
                 ("research_mask!=vanilla", self.research_mask != "vanilla"),
@@ -961,7 +966,7 @@ class DistilConfig(TrainingArguments):
             ] if on]
             if bad:
                 raise ValueError(f"research_target={self.research_target} is incompatible with: {', '.join(bad)}")
-            if self.pmi_beta <= 0:
+            if self.research_target == "pmi" and self.pmi_beta <= 0:
                 raise ValueError("pmi_beta must be > 0")
             if self.research_target == "interp" and self.interp_lambda <= 0:
                 raise ValueError("interp_lambda must be > 0")
@@ -978,3 +983,8 @@ class DistilConfig(TrainingArguments):
     pmi_center: bool = field(default=True)
     # PMI size control (research/interp.py): log P = log_softmax(log pi_0 + lambda * (log pi_T - log pi_0)).
     interp_lambda: float = field(default=1.0)
+    # Hesitation floor (research/floor.py): the target is never more certain than the student where the teacher is.
+    floor_mode: str = field(default="mix")
+    floor_kappa: float = field(default=1.0)
+    floor_protect_verify: bool = field(default=False)
+    floor_chunk: int = field(default=128)

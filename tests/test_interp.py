@@ -1,4 +1,4 @@
-"""CPU tests for the C1 size-control target (research/interp.py and its trainer hook), SPEC_fork.md §12.
+"""CPU tests for the C1 size-control target (research/interp.py and its trainer hook), README.md B12.
 
     log P = log_softmax(log pi_0 + lambda * (log pi_T - log pi_0))
 
@@ -147,7 +147,10 @@ class InterpConfigTests(unittest.TestCase):
 
         src = open(train.__file__).read()
         self.assertIn('"interp_lambda": args.interp_lambda', src)
-        self.assertIn('choices=["vanilla", "pmi", "interp"]', src)
+        import re
+        m = re.search(r'"--research_target", choices=\[([^\]]*)\]', src)
+        self.assertIsNotNone(m)
+        self.assertIn('"interp"', m.group(1))
 
 
 if __name__ == "__main__":
