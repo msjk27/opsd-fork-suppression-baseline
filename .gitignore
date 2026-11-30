@@ -46,7 +46,9 @@ data/
 *.key
 credentials*.json
 
-# lab layout (purified-opsd): these are symlinks to ~/lab/data and ~/lab/ckpt, never committed
+# Server-local symlinks to /mnt/SSD3 (the dir patterns above do not match symlinks)
 /data
 /runs
 /models
+
+.claude/settings.local.json
