@@ -1,0 +1,46 @@
+{
+  "rows": 15000,
+  "shuffle_seed": 0,
+  "normalized_duplicate_problem_rows": 0,
+  "answer_sources": {
+    "solution_box": 14993,
+    "solution_last_line": 2,
+    "cot_box": 3,
+    "solution_last_display": 1,
+    "solution_last_line_trimmed": 1
+  },
+  "unboxed_final_statement_rows": [
+    3974,
+    6652,
+    10297,
+    13559
+  ],
+  "unboxed_final_statement_max_characters": 113,
+  "source": "data/raw/openthoughts_math_filtered_15k.parquet",
+  "source_sha256": "21ffb50e3a20467e9cb8073d24768001cf9e9de0ab31aa5325747afa4cf5780f",
+  "output": "data/raw/openthoughts_teacher_context_15k.parquet",
+  "eval_overlap": {
+    "aime24": {
+      "status": "checked",
+      "path": "data/eval/aime24.parquet",
+      "sha256": "15b03c881365b4ab7c84f9ed7a3125941c9dc02432bf276bfc96088c1939865a",
+      "rows": 30,
+      "normalized_exact_overlaps": []
+    },
+    "aime25": {
+      "status": "checked",
+      "path": "data/eval/aime25.parquet",
+      "sha256": "6c7800bc5fc73a2a94407bcca05b0b174448e7b09d0037d62d6ffcfe7bd06e4e",
+      "rows": 30,
+      "normalized_exact_overlaps": []
+    },
+    "hmmt25": {
+      "status": "checked",
+      "path": "data/eval/hmmt25.parquet",
+      "sha256": "618de21541c898ca0b312434be53fdae7c8b2dbbae65abdd5380347365fe20d8",
+      "rows": 30,
+      "normalized_exact_overlaps": []
+    }
+  },
+  "output_sha256": "7df70d2ebb5c678d5e2bd1712abdeb01a368ce53fb25e6e82fe7e39d4c7fcd02"
+}

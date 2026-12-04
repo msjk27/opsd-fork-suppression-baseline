@@ -1,0 +1,154 @@
+{
+  "tag": "e5e6-8gpu",
+  "git_commit": "77e35cd350d377d583996d05c4b03a011fa773b0",
+  "model_revision": "70d244cc86ccca08cf5af4e1e306ecf908b1ad5e",
+  "upstream_config": {
+    "path": "configs/research/vanilla_4096_3090_paper.json",
+    "sha256": "e0bdda4fc92011af3fb1b0ad9d14bc6878174f28f65453d5e111383b282e8f09"
+  },
+  "inputs": {
+    "training_parquet": {
+      "path": "data/raw/openthoughts_teacher_context_15k.parquet",
+      "sha256": "7df70d2ebb5c678d5e2bd1712abdeb01a368ce53fb25e6e82fe7e39d4c7fcd02"
+    },
+    "context_audit": {
+      "path": "data/raw/openthoughts_teacher_context_15k.parquet.audit.json",
+      "sha256": "79808723affc09a3af60684f11b025dd88f8ac5e766df2ad8c9c4f7bff53d685"
+    },
+    "model_config": {
+      "path": "models/Qwen3-1.7B/config.json",
+      "sha256": "1ddb5b89ebc90dcb417a45c213d818577e65976454d29385c8f6140771d95197"
+    },
+    "tokenizer": {
+      "path": "models/Qwen3-1.7B/tokenizer.json",
+      "sha256": "aeb13307a71acd8fe81861d94ad54ab689df773318809eed3cbe794b4492dae4"
+    }
+  },
+  "train_seed": 42,
+  "train_gpus": 8,
+  "num_loss_tokens_to_skip": 3,
+  "eval": {
+    "datasets": [
+      "aime24",
+      "aime25",
+      "hmmt25"
+    ],
+    "expected_questions": {
+      "aime24": 30,
+      "aime25": 30,
+      "hmmt25": 30
+    },
+    "seeds": [
+      42
+    ],
+    "max_tokens": 38912,
+    "num_generation": 2,
+    "batch_size": 1,
+    "gpus": 1,
+    "temperature": 0.6,
+    "top_p": 0.95,
+    "output_root": "runs/teacher-context/e5e6-8gpu/eval-quick-n2",
+    "inputs": {
+      "aime24": {
+        "path": "data/eval/aime24.parquet",
+        "sha256": "15b03c881365b4ab7c84f9ed7a3125941c9dc02432bf276bfc96088c1939865a"
+      },
+      "aime25": {
+        "path": "data/eval/aime25.parquet",
+        "sha256": "6c7800bc5fc73a2a94407bcca05b0b174448e7b09d0037d62d6ffcfe7bd06e4e"
+      },
+      "hmmt25": {
+        "path": "data/eval/hmmt25.parquet",
+        "sha256": "618de21541c898ca0b312434be53fdae7c8b2dbbae65abdd5380347365fe20d8"
+      }
+    }
+  },
+  "runs": [
+    {
+      "run_id": "tc-e5e6-8gpu-base",
+      "context": "base",
+      "mask": "base",
+      "model": "models/Qwen3-1.7B"
+    },
+    {
+      "run_id": "tc-e5e6-8gpu-answer-none-s42",
+      "context": "answer",
+      "mask": "vanilla",
+      "model": "runs/tc-e5e6-8gpu-answer-none-s42/checkpoint",
+      "config": {
+        "path": "runs/teacher-context/e5e6-8gpu/configs/tc-e5e6-8gpu-answer-none-s42.json",
+        "sha256": "f7f4663f0a1d9a5fb5e361a7a367e40804d85bec4f687d2a9939d3ee282cca2e"
+      }
+    },
+    {
+      "run_id": "tc-e5e6-8gpu-answer-paragraph-s42",
+      "context": "answer",
+      "mask": "decision",
+      "model": "runs/tc-e5e6-8gpu-answer-paragraph-s42/checkpoint",
+      "config": {
+        "path": "runs/teacher-context/e5e6-8gpu/configs/tc-e5e6-8gpu-answer-paragraph-s42.json",
+        "sha256": "b1ff72980ce7ce58649129ec381b0bc7441c413003850ac7c397d911fe127640"
+      }
+    },
+    {
+      "run_id": "tc-e5e6-8gpu-full-none-s42",
+      "context": "full",
+      "mask": "vanilla",
+      "model": "runs/tc-e5e6-8gpu-full-none-s42/checkpoint",
+      "config": {
+        "path": "runs/teacher-context/e5e6-8gpu/configs/tc-e5e6-8gpu-full-none-s42.json",
+        "sha256": "9ea36ee86f604fefae78244c55785b5bb2890b5223e7ebc1cba18f4c0316be12"
+      }
+    },
+    {
+      "run_id": "tc-e5e6-8gpu-full-paragraph-s42",
+      "context": "full",
+      "mask": "decision",
+      "model": "runs/tc-e5e6-8gpu-full-paragraph-s42/checkpoint",
+      "config": {
+        "path": "runs/teacher-context/e5e6-8gpu/configs/tc-e5e6-8gpu-full-paragraph-s42.json",
+        "sha256": "67ffbd641464a33974e16d19d1e5044a2e75d1dfc1508d1e8a6f1c344a30bcd5"
+      }
+    },
+    {
+      "run_id": "tc-e5e6-8gpu-other-none-s42",
+      "context": "other",
+      "mask": "vanilla",
+      "model": "runs/tc-e5e6-8gpu-other-none-s42/checkpoint",
+      "config": {
+        "path": "runs/teacher-context/e5e6-8gpu/configs/tc-e5e6-8gpu-other-none-s42.json",
+        "sha256": "b2f943d1e63934f6759b17f2f1753e5d88dfbcadedc0d784fdf1f8e7d8def3ca"
+      }
+    },
+    {
+      "run_id": "tc-e5e6-8gpu-other-paragraph-s42",
+      "context": "other",
+      "mask": "decision",
+      "model": "runs/tc-e5e6-8gpu-other-paragraph-s42/checkpoint",
+      "config": {
+        "path": "runs/teacher-context/e5e6-8gpu/configs/tc-e5e6-8gpu-other-paragraph-s42.json",
+        "sha256": "865a3edc97521a8431fa9a7fec33af0b2e12c2d369170447f45763f98f567bde"
+      }
+    },
+    {
+      "run_id": "tc-e5e6-8gpu-r1-none-s42",
+      "context": "r1",
+      "mask": "vanilla",
+      "model": "runs/tc-e5e6-8gpu-r1-none-s42/checkpoint",
+      "config": {
+        "path": "runs/teacher-context/e5e6-8gpu/configs/tc-e5e6-8gpu-r1-none-s42.json",
+        "sha256": "4b18427fa82eca1255e78d3d8509dc634c91d929a593bbc94018ddebb9f4e5a8"
+      }
+    },
+    {
+      "run_id": "tc-e5e6-8gpu-r1-paragraph-s42",
+      "context": "r1",
+      "mask": "decision",
+      "model": "runs/tc-e5e6-8gpu-r1-paragraph-s42/checkpoint",
+      "config": {
+        "path": "runs/teacher-context/e5e6-8gpu/configs/tc-e5e6-8gpu-r1-paragraph-s42.json",
+        "sha256": "8f29845123f2b37716d460490e9dd29cd9a7f1938c84179bd18e92d889ee6bb0"
+      }
+    }
+  ]
+}
